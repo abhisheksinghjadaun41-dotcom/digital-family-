@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="hi-Latn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Digital Family</title>
+<link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1fb;--card:#fff;--ink:#1d2250;--line:#c9cfea;--gold:#ffb627;--red:#d7263d}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#14173a;--card:#20254f;--ink:#eef0ff;--line:#40478a}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:480px;padding:16px;font:17px Mukta,sans-serif;background:var(--bg);color:var(--ink)}
+h1{margin:0;font-weight:800}
+section{margin-top:20px}
+input,select,button{width:100%;padding:12px;margin-top:8px;font:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{background:var(--gold);color:#1d2250;border:0;font-weight:600}
+#sos{width:190px;height:190px;border-radius:50%;display:block;margin:12px auto;background:var(--red);color:#fff;font-size:48px;font-weight:800;border:10px solid #f4a6b0}
+.item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px}
+.item img{width:100%;border-radius:8px}
+.item a{color:inherit}
+#alert{background:var(--red);color:#fff}
+#alert a{color:#fff}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>Digital Family</h1>
+<div id="msg">Load ho raha hai...</div>
+
+<section id="login" hidden>
+  <input id="me" placeholder="Aapka naam" maxlength="30">
+  <input id="fname" placeholder="Family ka naam (jaise Sharma Family)" maxlength="40">
+  <button id="create">Nayi family banayein</button>
+  <input id="code" placeholder="Invite code" maxlength="10" style="margin-top:28px">
+  <button id="join">Family join karein</button>
+</section>
+
+<section id="home" hidden>
+  <div id="title"></div>
+  <button id="share">Invite code WhatsApp par bhejein</button>
+  <div id="alert" class="item" hidden></div>
+  <button id="sos">SOS</button>
+  <a href="tel:112"><button>112 par call karein</button></a>
+
+  <section>
+    <h2>Documents</h2>
+    <select id="folder"><option>Bijli Bill</option><option>Gaadi RC / Insurance</option><option>Medical Reports</option><option>Other</option></select>
+    <input id="dname" placeholder="Document ka naam" maxlength="50">
+    <input id="file" type="file" accept="image/*">
+    <button id="upload">Photo upload karein</button>
+    <div id="list"></div>
+  </section>
+</section>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// ===== YAHAN APNA FIREBASE CONFIG PASTE KAREIN =====
+const firebaseConfig = {
+  apiKey: "AIzaSyDTk7OVLAvBoy0A_ocN2tn-Alvbj3RA-Z4",
+  authDomain: "digital-family-cd783.firebaseapp.com",
+  projectId: "digital-family-cd783",
+  appId: "1:264506304308:web:f5bb8ce829b3e13c5da761"
+};
+// ===================================================
+
+const $ = id => document.getElementById(id);
+const say = t => $('msg').textContent = t;
+let db, uid, fam, myName;
+
+function el(tag, text, parent){
+  const e = document.createElement(tag);
+  if(text) e.textContent = text;
+  parent.appendChild(e);
+  return e;
+}
+function save(k,v){ try{ localStorage.setItem(k,v) }catch(e){} }
+function load(k){ try{ return localStorage.getItem(k) }catch(e){ return null } }
+
+async function start(){
+  if(firebaseConfig.apiKey === 'PASTE') return say('Pehle code mein Firebase config paste karein.');
+  firebase.initializeApp(firebaseConfig);
+  db = firebase.firestore();
+  uid = (await firebase.auth().signInAnonymously()).user.uid;
+  say('');
+  if(load('code')) open(load('code'), load('name'));
+  else $('login').hidden = false;
+}
+
+async function enter(isNew){
+  const name = $('me').value.trim();
+  if(!name) return say('Apna naam likhein.');
+  let code = $('code').value.trim().toUpperCase();
+  const fname = $('fname').value.trim();
+  if(isNew){
+    if(!fname) return say('Family ka naam likhein.');
+    const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    code = [...crypto.getRandomValues(new Uint8Array(8))].map(n => abc[n % 32]).join('');
+  } else if(!code) return say('Invite code likhein.');
+  try{
+    const ref = db.collection('families').doc(code);
+    if(isNew) await ref.set({name: fname});
+    else if(!(await ref.get()).exists) return say('Yeh code galat hai.');
+    await ref.collection('members').doc(uid).set({name});
+    save('code', code); save('name', name);
+    say('');
+    open(code, name);
+  }catch(e){ say('Error: ' + e.message) }
+}
+
+async function open(code, name){
+  myName = name;
+  fam = db.collection('families').doc(code);
+  const info = await fam.get();
+  $('login').hidden = true;
+  $('home').hidden = false;
+  $('title').textContent = info.data().name + ' | Code: ' + code;
+  $('share').onclick = () => location.href = 'https://wa.me/?text=' +
+    encodeURIComponent('Digital Family join karein: ' + location.href + '\nCode: ' + code);
+
+  fam.collection('docs').orderBy('at','desc').onSnapshot(s => {
+    $('list').textContent = s.empty ? 'Abhi koi document nahi hai. Pehli photo upload karein.' : '';
+    s.forEach(d => {
+      const x = d.data(), box = el('div','',$('list'));
+      box.className = 'item';
+      el('b', x.title, box);
+      el('div', x.folder + ', ' + x.by + ' ne dala', box);
+      el('img','',box).src = x.img;
+      const a = el('a','Download', box);
+      a.href = x.img; a.download = x.title + '.jpg';
+      el('button','Delete',box).onclick = () => confirm('Delete karein?') && d.ref.delete();
+    });
+  }, e => say('Error: ' + e.message));
+
+  const opened = Date.now();
+  fam.collection('sos').orderBy('at','desc').limit(1).onSnapshot(s => {
+    s.forEach(d => {
+      const x = d.data();
+      if(x.uid === uid || x.at < opened - 3600000) return;
+      const box = $('alert');
+      box.hidden = false;
+      box.textContent = 'SOS! ' + x.by + ' ko madad chahiye (' + new Date(x.at).toLocaleTimeString() + ') ';
+      if(x.map) el('a','Location dekhein',box).href = x.map;
+      if(navigator.vibrate) navigator.vibrate([600,200,600,200,600]);
+    });
+  });
+}
+
+$('create').onclick = () => enter(true);
+$('join').onclick = () => enter(false);
+
+$('sos').onclick = () => {
+  if(!confirm('Poori family ko SOS bhejein?')) return;
+  const send = async map => {
+    try{
+      await fam.collection('sos').add({uid, by: myName, map, at: Date.now()});
+      if(confirm('SOS app mein chala gaya. WhatsApp par bhi bhejein?'))
+        location.href = 'https://wa.me/?text=' + encodeURIComponent('SOS! Mujhe madad chahiye. ' + map);
+    }catch(e){ say('SOS nahi gaya, call karein!') }
+  };
+  if(!navigator.geolocation) return send('');
+  navigator.geolocation.getCurrentPosition(
+    p => send('https://maps.google.com/?q=' + p.coords.latitude + ',' + p.coords.longitude),
+    () => send(''), {enableHighAccuracy: true, timeout: 8000});
+};
+
+$('upload').onclick = async () => {
+  const f = $('file').files[0], title = $('dname').value.trim();
+  if(!f || !title) return say('Naam likhein aur photo chunein.');
+  say('Upload ho raha hai...');
+  try{
+    const bmp = await createImageBitmap(f);
+    const k = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = bmp.width * k; c.height = bmp.height * k;
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const img = c.toDataURL('image/jpeg', 0.7);
+    if(img.length > 900000) return say('Photo bahut badi hai.');
+    await fam.collection('docs').add({title, img, folder: $('folder').value, by: myName, at: Date.now()});
+    $('dname').value = $('file').value = '';
+    say('Upload ho gaya.');
+  }catch(e){ say('Error: ' + e.message) }
+};
+
+start().catch(e => say('Error: ' + e.message));
+</script>
+</body>
+</html>
